@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1796896153|2433244';
+const CACHE_VERSION = '1796897723|2430432';
 /** @type {string} */
 const CACHE_PREFIX = 'Combo Fighter-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;

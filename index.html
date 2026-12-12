@@ -170,14 +170,108 @@ body {
 		snd.plays++;
 		return 1;
 	};
+	// Background music (v2.22). scripts/music.gd hands each track over once (an
+	// .m4a file as base64, decoded by the browser) and asks for it by name. The
+	// file holds the loop with 2 s of its own end before it and 2 s of its start
+	// after it, so looping from 2 s for exactly the loop length is seamless,
+	// whatever delay the decoder adds. Only the playing track is kept decoded
+	// (about 20 MB each). After a rebuild (Tap to continue) it is decoded again
+	// in the new sound system and carries on from where it was.
+	var mus = snd.music = { files: {}, buf: null, name: '', want: '', src: null, gain: null, t0: 0, vol: 0.35, gen: 0, starts: 0 };
+	function musPos() {
+		var f = mus.files[mus.name];
+		if (!mus.src || !f || !snd.ctx) { return 0; }
+		var p = (snd.ctx.currentTime - mus.t0) % f.len;
+		return p < 0 ? p + f.len : p;
+	}
+	function musStop(fade) {
+		var s = mus.src, g = mus.gain, c = snd.ctx;
+		mus.src = null;
+		mus.gain = null;
+		if (!s || !c) { return; }
+		try {
+			var t = c.currentTime;
+			g.gain.cancelScheduledValues(t);
+			g.gain.setValueAtTime(g.gain.value, t);
+			g.gain.linearRampToValueAtTime(0, t + fade);
+			s.stop(t + fade + 0.05);
+		} catch (e) {}
+	}
+	function musStart(pos, fade) {
+		var c = snd.ctx, f = mus.files[mus.name];
+		var s = c.createBufferSource();
+		s.buffer = mus.buf;
+		s.loop = true;
+		s.loopStart = f.pre;
+		s.loopEnd = f.pre + f.len;
+		var g = c.createGain();
+		var t = c.currentTime;
+		g.gain.setValueAtTime(fade > 0 ? 0 : mus.vol, t);
+		if (fade > 0) { g.gain.linearRampToValueAtTime(mus.vol, t + fade); }
+		s.connect(g);
+		g.connect(snd.out);
+		s.start(0, f.pre + pos);
+		mus.src = s;
+		mus.gain = g;
+		mus.t0 = t - pos;
+		mus.starts++;
+	}
+	function musDecode(name, pos, fade) {
+		var gen = ++mus.gen;
+		var c = snd.ctx;
+		var copy = mus.files[name].bytes.slice(0).buffer;  // decoding uses up its input
+		var done = function (b) {
+			if (gen !== mus.gen || c !== snd.ctx || mus.want !== name) { return; }
+			mus.buf = b;
+			mus.name = name;
+			musStart(pos, fade);
+		};
+		try {
+			var p = c.decodeAudioData(copy, done, function () {});
+			if (p && p.catch) { p.catch(function () {}); }
+		} catch (e) {}
+	}
+	snd.loadMusic = function (name, b64, pre, len) {
+		if (mus.files[name]) { return 1; }
+		if (!snd.ctx) { newCtx(); }
+		var bin = atob(b64);
+		var bytes = new Uint8Array(bin.length);
+		for (var i = 0; i < bin.length; i++) { bytes[i] = bin.charCodeAt(i); }
+		mus.files[name] = { bytes: bytes, pre: pre, len: len };
+		return 1;
+	};
+	snd.playMusic = function (name, vol, fade) {
+		mus.vol = vol;
+		if (mus.want === name) { return 1; }
+		if (!snd.ctx || !mus.files[name]) { return 0; }
+		if (snd.ctx.state !== 'running') { snd.ctx.resume().catch(function () {}); }
+		musStop(fade);
+		mus.want = name;
+		mus.buf = null;  // the fading track keeps its own copy until it stops
+		musDecode(name, 0, fade);
+		return 1;
+	};
+	snd.stopMusic = function (fade) {
+		mus.want = '';
+		mus.gen++;
+		musStop(fade);
+		mus.buf = null;
+		return 1;
+	};
+	snd.musicState = function () { return (mus.want || '-') + ':' + (mus.src ? 'on' : 'off') + ':' + mus.starts; };
 	// Throw the sound system away and make a new one (keeps the sounds).
 	snd.rebuild = function () {
 		var old = snd.ctx;
+		var pos = musPos();
+		mus.src = null;
+		mus.gain = null;
+		mus.buf = null;
 		newCtx();
 		snd.ctx.resume().catch(function () {});
 		blip(snd.ctx);
 		snd.rebuilds++;
 		if (old) { old.close().catch(function () {}); }
+		if (mus.want && mus.files[mus.want]) { musDecode(mus.want, pos, 0.3); }
 	};
 	// Delay from play to speaker in ms, as far as the browser can tell.
 	snd.latency = function () {
@@ -240,7 +334,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":50508432,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":54310716,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 

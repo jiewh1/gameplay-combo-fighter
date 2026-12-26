@@ -4,7 +4,10 @@
 // every release. It always asks the server for the newest files (cheap when
 // nothing changed) and only uses the cache when offline. When it replaces the
 // old worker it deletes the old cache and reloads open pages once.
+// The owner's other games are on the same web address (jiewh1.github.io), so all
+// of them see one list of caches: only ever delete caches named after this game.
 const CACHE = 'combo-fighter-net-first';
+const OURS = ['combo-fighter-', 'Combo Fighter-'];  // our names, and Godot's own (from config/name)
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -12,7 +15,7 @@ self.addEventListener('activate', (event) => {
 	event.waitUntil((async () => {
 		let hadOld = false;
 		for (const key of await caches.keys()) {
-			if (key !== CACHE) {
+			if (key !== CACHE && OURS.some((name) => key.startsWith(name))) {
 				hadOld = true;
 				await caches.delete(key);
 			}
